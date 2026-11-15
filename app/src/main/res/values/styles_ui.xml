@@ -288,7 +288,7 @@
     </style>
 
     <style name="Widget.Auxio.TextView.Detail" parent="Widget.Auxio.TextView.Base">
-        <item name="android:textAppearance">?attr/textAppearanceTitleLargeEmphasized</item>
+        <item name="android:textAppearance">?attr/textAppearanceDisplaySmallEmphasized</item>
         <item name="android:textAlignment">viewStart</item>
     </style>
 

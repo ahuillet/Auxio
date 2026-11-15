@@ -73,6 +73,7 @@
 
             <org.oxycblt.auxio.image.CoverView
                 android:id="@+id/detail_cover"
+                android:visibility="gone"
                 style="@style/Widget.Auxio.Image.Huge"
                 android:layout_marginHorizontal="@dimen/spacing_medium"
                 app:enablePlaybackIndicator="false"
