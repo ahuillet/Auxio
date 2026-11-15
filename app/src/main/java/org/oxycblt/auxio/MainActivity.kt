@@ -18,7 +18,9 @@
  
 package org.oxycblt.auxio
 
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.View
 import androidx.activity.viewModels
@@ -54,6 +56,14 @@ import timber.log.Timber as L
 class MainActivity : AppCompatActivity() {
     private val playbackModel: PlaybackViewModel by viewModels()
     @Inject lateinit var uiSettings: UISettings
+
+    override fun attachBaseContext(newBase: Context) {
+        // MG4 head unit (1920x720, low density): the stock text sizes are unreadable from the
+        // driver's seat. Scale every sp-based size on top of the system font scale.
+        val config = Configuration(newBase.resources.configuration)
+        config.fontScale *= FONT_SCALE
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -151,5 +161,7 @@ class MainActivity : AppCompatActivity() {
 
     private companion object {
         const val KEY_INTENT_USED = BuildConfig.APPLICATION_ID + ".key.FILE_INTENT_USED"
+        /** Text size multiplier for the car's screen (1.0 = stock Auxio). */
+        const val FONT_SCALE = 1.5f
     }
 }
