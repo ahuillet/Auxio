@@ -20,19 +20,14 @@
         app:title="@string/lbl_playback"
         tools:subtitle="@string/lbl_all_songs" />
 
+    <!-- MG4: no cover art. The pager stays (the code drives it) but takes no space. -->
     <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/playback_pager"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginStart="@dimen/spacing_medium"
-        android:layout_marginTop="@dimen/spacing_medium"
-        android:clickable="true"
-        android:focusable="true"
-        app:layout_constraintDimensionRatio="1"
-        app:layout_constraintBottom_toTopOf="@+id/playback_seek_bar"
+        android:visibility="gone"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@+id/playback_toolbar"
-        app:layout_constraintVertical_chainStyle="packed" />
+        app:layout_constraintTop_toTopOf="parent" />
 
 
     <LinearLayout
@@ -42,11 +37,11 @@
         android:layout_marginStart="@dimen/spacing_medium"
         android:layout_marginEnd="@dimen/spacing_mid_medium"
         android:orientation="vertical"
-        app:layout_constraintBottom_toBottomOf="@+id/playback_pager"
+        app:layout_constraintBottom_toTopOf="@+id/playback_seek_bar"
         app:layout_constraintEnd_toStartOf="@+id/playback_more"
         app:layout_constraintHorizontal_bias="0.5"
-        app:layout_constraintStart_toEndOf="@+id/playback_pager"
-        app:layout_constraintTop_toTopOf="@+id/playback_pager"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/playback_toolbar"
         app:layout_constraintVertical_chainStyle="packed">
 
         <TextView
