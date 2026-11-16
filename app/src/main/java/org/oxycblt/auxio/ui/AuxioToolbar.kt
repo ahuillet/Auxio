@@ -88,7 +88,12 @@ constructor(
             spacing = 0
         }
 
-        configureIconButton(binding.toolbarNavigationButton)
+        // Back/up/collapse button: large touch target and icon for use while driving.
+        binding.toolbarNavigationButton.apply {
+            minimumWidth = resources.getDimensionPixelSize(R.dimen.size_toolbar_navigation)
+            minimumHeight = resources.getDimensionPixelSize(R.dimen.size_toolbar_navigation)
+            iconSize = resources.getDimensionPixelSize(R.dimen.size_toolbar_navigation_icon)
+        }
 
         val toolbarAttrs =
             context.obtainStyledAttributes(attrs, AR.styleable.Toolbar, defStyleAttr, 0)

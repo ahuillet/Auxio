@@ -24,6 +24,10 @@
     <dimen name="size_icon_large">40dp</dimen>
     <dimen name="size_icon_huge">48dp</dimen>
 
+    <!-- Toolbar back/up button, enlarged for the car head unit -->
+    <dimen name="size_toolbar_navigation">80dp</dimen>
+    <dimen name="size_toolbar_navigation_icon">40dp</dimen>
+
     <!-- Misc -->
 
     <dimen name="m3_shape_corners_large">16dp</dimen>
