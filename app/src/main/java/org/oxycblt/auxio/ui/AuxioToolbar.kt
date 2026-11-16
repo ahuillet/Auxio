@@ -42,6 +42,7 @@ import androidx.core.view.children
 import androidx.core.view.isNotEmpty
 import androidx.core.view.isVisible
 import com.google.android.material.R as MR
+import com.google.android.material.button.MaterialButton
 import org.oxycblt.auxio.R
 import org.oxycblt.auxio.databinding.ViewToolbarBinding
 import org.oxycblt.auxio.util.isRtl
@@ -90,9 +91,12 @@ constructor(
 
         // Back/up/collapse button: large touch target and icon for use while driving.
         binding.toolbarNavigationButton.apply {
-            minimumWidth = resources.getDimensionPixelSize(R.dimen.size_toolbar_navigation)
+            minimumWidth = resources.getDimensionPixelSize(R.dimen.size_toolbar_navigation_width)
             minimumHeight = resources.getDimensionPixelSize(R.dimen.size_toolbar_navigation)
             iconSize = resources.getDimensionPixelSize(R.dimen.size_toolbar_navigation_icon)
+            // No text: the icon centred in the wide button, not at its start
+            iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+            iconPadding = 0
         }
 
         val toolbarAttrs =
