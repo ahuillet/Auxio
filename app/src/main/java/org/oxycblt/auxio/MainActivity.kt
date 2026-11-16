@@ -83,6 +83,7 @@ class MainActivity : AppCompatActivity() {
                 .setAction(AuxioService.ACTION_START)
                 .putExtra(AuxioService.INTENT_KEY_START_ID, IntegerTable.START_ID_ACTIVITY)
         )
+        hideStatusBar()
 
         if (!startIntentAction(intent)) {
             // No intent action to do, just restore the previously saved state.
@@ -109,8 +110,49 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            hideStatusBar()
+        }
+    }
+
+    /**
+     * MG4 head unit: hide the SAIC status bar ("banner", 80 px at the top), which shows its own
+     * media line, while keeping the navigation bar (left-side dock). Same flags as MG4Dash's full
+     * screen mode, minus the navigation ones. Sticky: a swipe from the top shows the banner for a
+     * moment without giving it back its space.
+     *
+     * LAYOUT_STABLE is cleared on purpose: with it, the top inset would stay at the status bar's
+     * height even while hidden, leaving an empty band at the top.
+     */
+    @Suppress("DEPRECATION")
+    private fun hideStatusBar() {
+        val decor = window.decorView
+        val flags =
+            (decor.systemUiVisibility and View.SYSTEM_UI_FLAG_LAYOUT_STABLE.inv()) or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        if (decor.systemUiVisibility != flags) {
+            decor.systemUiVisibility = flags
+        }
+    }
+
+    @Suppress("DEPRECATION")
     private fun setupEdgeToEdge(contentView: View) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        hideStatusBar()
+        val decor = window.decorView
+        val rehide = Runnable { if (hasWindowFocus()) hideStatusBar() }
+        decor.setOnSystemUiVisibilityChangeListener { vis ->
+            // Banner brought back by another window (SAIC call screen...): hide it again.
+            decor.removeCallbacks(rehide)
+            if (vis and View.SYSTEM_UI_FLAG_FULLSCREEN == 0) {
+                decor.postDelayed(rehide, STATUS_BAR_REHIDE_MS)
+            }
+        }
         contentView.setOnApplyWindowInsetsListener { view, insets ->
             // Automatically inset the view to the left/right, as component support for
             // these insets are highly lacking.
@@ -163,5 +205,7 @@ class MainActivity : AppCompatActivity() {
         const val KEY_INTENT_USED = BuildConfig.APPLICATION_ID + ".key.FILE_INTENT_USED"
         /** Text size multiplier for the car's screen (1.0 = stock Auxio). */
         const val FONT_SCALE = 1.5f
+        /** Delay before hiding the status bar again once another window brought it back. */
+        const val STATUS_BAR_REHIDE_MS = 3_000L
     }
 }
