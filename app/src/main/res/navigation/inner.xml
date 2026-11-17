@@ -466,6 +466,16 @@
     </dialog>
 
     <dialog
+        android:id="@+id/delete_song_file_dialog"
+        android:name="org.oxycblt.auxio.music.decision.DeleteSongFileDialog"
+        android:label="delete_song_file_dialog"
+        tools:layout="@layout/dialog_delete_playlist">
+        <argument
+            android:name="songUid"
+            app:argType="org.oxycblt.musikr.Music$UID" />
+    </dialog>
+
+    <dialog
         android:id="@+id/add_to_playlist_dialog"
         android:name="org.oxycblt.auxio.music.decision.AddToPlaylistDialog"
         android:label="new_playlist_dialog"

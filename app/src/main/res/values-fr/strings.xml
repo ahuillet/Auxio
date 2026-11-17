@@ -246,6 +246,14 @@
     <string name="lbl_appears_on">Apparaît sur</string>
     <string name="lbl_rename_playlist">Renommer la playlist</string>
     <string name="lbl_confirm_delete_playlist">Supprimer la playlist ?</string>
+    <string name="lbl_delete_file">Supprimer le fichier</string>
+    <string name="lbl_confirm_delete_file">Supprimer le fichier ?</string>
+    <string name="fmt_delete_file_info">Supprimer « %1$s » du stockage ?\n\n%2$s\n\nCette opération ne peut pas être annulée.</string>
+    <string name="lng_file_deleted">Fichier supprimé</string>
+    <string name="lng_file_already_deleted">Le fichier avait déjà été supprimé</string>
+    <string name="err_delete_no_access">Suppression impossible : Auxio n\'a pas l\'accès en écriture à ce fichier. Ajoutez à nouveau son dossier de musique dans Paramètres › Musique › Sources de la musique (Navig. fichier).</string>
+    <string name="err_delete_failed">Impossible de supprimer le fichier</string>
+    <string name="fmt_err_delete_failed">Impossible de supprimer le fichier : %s</string>
     <string name="lbl_share">Partager</string>
     <string name="desc_remove_song">Supprimer ce titre</string>
     <string name="desc_song_handle">Déplacer ce titre</string>
