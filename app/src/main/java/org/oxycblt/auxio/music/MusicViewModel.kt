@@ -20,6 +20,7 @@ package org.oxycblt.auxio.music
 
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.oxycblt.auxio.R
 import org.oxycblt.auxio.list.ListSettings
+import org.oxycblt.auxio.playback.state.PlaybackStateManager
 import org.oxycblt.auxio.util.Event
 import org.oxycblt.auxio.util.MutableEvent
 import org.oxycblt.musikr.Album
@@ -54,7 +56,10 @@ constructor(
     @ApplicationContext context: Context,
     private val listSettings: ListSettings,
     private val musicRepository: MusicRepository,
+    private val songFileDeleter: SongFileDeleter,
+    private val playbackManager: PlaybackStateManager,
 ) : ViewModel(), MusicRepository.UpdateListener, MusicRepository.IndexingListener {
+    private val appContext = context.applicationContext
     private val externalPlaylistManager = ExternalPlaylistManager.from(context)
 
     private val _indexingState = MutableStateFlow<IndexingState?>(null)
@@ -286,6 +291,75 @@ constructor(
             L.d("Launching deletion dialog for $playlist")
             playlistDecision.put(PlaylistDecision.Delete(playlist))
         }
+    }
+
+    /**
+     * Delete the audio file of a [Song] from storage, then remove it from the queue and reload the
+     * library so that it disappears everywhere. The user must have confirmed this beforehand.
+     *
+     * @param song The [Song] whose file should be deleted.
+     */
+    fun deleteSongFile(song: Song) {
+        L.d("Deleting file of $song")
+        viewModelScope.launch {
+            val result = songFileDeleter.delete(song)
+            when (result) {
+                is SongFileDeleter.Result.Deleted,
+                is SongFileDeleter.Result.AlreadyGone -> {
+                    removeFromPlayback(song)
+                    musicRepository.requestIndex(true)
+                    val message =
+                        if (result is SongFileDeleter.Result.Deleted) R.string.lng_file_deleted
+                        else R.string.lng_file_already_deleted
+                    toast(appContext.getString(message), Toast.LENGTH_SHORT)
+                }
+                is SongFileDeleter.Result.NoAccess ->
+                    toast(appContext.getString(R.string.err_delete_no_access), Toast.LENGTH_LONG)
+                is SongFileDeleter.Result.Failed ->
+                    toast(
+                        result.reason?.let {
+                            appContext.getString(R.string.fmt_err_delete_failed, it)
+                        } ?: appContext.getString(R.string.err_delete_failed),
+                        Toast.LENGTH_LONG,
+                    )
+            }
+        }
+    }
+
+    private fun toast(text: String, duration: Int) {
+        Toast.makeText(appContext, text, duration).show()
+    }
+
+    /**
+     * Remove every occurrence of a deleted [Song] from the queue. If it is the current song,
+     * playback moves on to the next song, or stops if there is none after it.
+     */
+    private fun removeFromPlayback(song: Song) {
+        val queue = playbackManager.queue
+        if (queue.none { it.uid == song.uid }) return
+        var stop = false
+        if (playbackManager.currentSong?.uid == song.uid) {
+            val index = playbackManager.index
+            val wasPlaying = playbackManager.progression.isPlaying
+            val next = (index + 1 until queue.size).firstOrNull { queue[it].uid != song.uid }
+            if (next != null) {
+                L.d("Deleted song was playing, moving to $next")
+                playbackManager.goto(next)
+                if (!wasPlaying) playbackManager.playing(false)
+            } else {
+                L.d("Deleted song was the last one, stopping")
+                val first = queue.indices.firstOrNull { queue[it].uid != song.uid }
+                if (first != null) playbackManager.goto(first)
+                stop = true
+            }
+        }
+        val current = playbackManager.queue
+        for (i in current.indices.reversed()) {
+            if (current[i].uid == song.uid) {
+                playbackManager.removeQueueItem(i)
+            }
+        }
+        if (stop) playbackManager.playing(false)
     }
 
     /**

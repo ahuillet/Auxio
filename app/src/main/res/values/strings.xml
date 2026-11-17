@@ -94,6 +94,14 @@
     <string name="lbl_rename_playlist">Rename playlist</string>
     <string name="lbl_delete">Delete</string>
     <string name="lbl_confirm_delete_playlist">Delete playlist?</string>
+    <string name="lbl_delete_file">Delete file</string>
+    <string name="lbl_confirm_delete_file">Delete file?</string>
+    <string name="fmt_delete_file_info">Delete \"%1$s\" from storage?\n\n%2$s\n\nThis cannot be undone.</string>
+    <string name="lng_file_deleted">File deleted</string>
+    <string name="lng_file_already_deleted">The file had already been deleted</string>
+    <string name="err_delete_no_access">Unable to delete: Auxio has no write access to this file. Re-add its music folder in Settings › Music › Music sources (File picker).</string>
+    <string name="err_delete_failed">Unable to delete the file</string>
+    <string name="fmt_err_delete_failed">Unable to delete the file: %s</string>
     <string name="lbl_edit">Edit</string>
 
     <!-- Search for music -->
