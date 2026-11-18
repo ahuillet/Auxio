@@ -20,6 +20,7 @@ package org.oxycblt.musikr.pipeline
 
 import android.content.Context
 import android.util.Log
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -29,6 +30,7 @@ import org.oxycblt.musikr.Config
 import org.oxycblt.musikr.Storage
 import org.oxycblt.musikr.cache.CacheResult
 import org.oxycblt.musikr.cache.CachedFile
+import org.oxycblt.musikr.covers.Cover
 import org.oxycblt.musikr.covers.CoverResult
 import org.oxycblt.musikr.fs.FS
 import org.oxycblt.musikr.fs.File
@@ -53,6 +55,13 @@ private class ExploreStepImpl(private val fs: FS, private val storage: Storage) 
     ): Deferred<Result<Unit>> {
         val startMs = System.currentTimeMillis()
         val stats = Stats()
+        // All the songs of an album usually share one cover. Checking a folder cover
+        // (cover.jpg) opens it through the content provider, which is slow on a USB stick, so
+        // each cover is checked once per load instead of once per song.
+        val obtainedCovers = ConcurrentHashMap<String, CoverResult<out Cover>>()
+        suspend fun obtainCover(id: String): CoverResult<out Cover> =
+            obtainedCovers[id]
+                ?: storage.covers.obtain(id).also { result -> obtainedCovers[id] = result }
         val files = Channel<File>(Channel.UNLIMITED)
         val filesTask = fs.explore(files)
 
@@ -93,9 +102,7 @@ private class ExploreStepImpl(private val fs: FS, private val storage: Storage) 
                     is NeedsHydration -> {
                         val audio = item.cachedFile.audio ?: return@mapParallel Finalized(NotAudio)
                         val coverId =
-                            when (
-                                val result = audio.coverId?.let { id -> storage.covers.obtain(id) }
-                            ) {
+                            when (val result = audio.coverId?.let { id -> obtainCover(id) }) {
                                 is CoverResult.Hit -> result.cover
                                 is CoverResult.Miss -> {
                                     // The cached tags are fine, but the song is read again from
