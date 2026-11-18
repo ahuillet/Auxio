@@ -18,8 +18,13 @@
  
 package org.oxycblt.auxio.music.service
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.PowerManager
+import android.util.Log
+import androidx.core.content.ContextCompat
 import coil3.ImageLoader
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -85,6 +90,14 @@ private constructor(
                 BuildConfig.APPLICATION_ID + ":IndexingComponent",
             )
     private var trackingJob: Job? = null
+    /** A storage volume was mounted while loading: if that load fails, load again. */
+    @Volatile private var mountedWhileIndexing = false
+    private val mountReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                onVolumeMounted()
+            }
+        }
 
     fun attach() {
         musicSettings.registerListener(this)
@@ -92,9 +105,17 @@ private constructor(
         musicRepository.addIndexingListener(this)
         musicRepository.registerWorker(this)
         startTracking()
+        // Sent by the system only (protected broadcast).
+        ContextCompat.registerReceiver(
+            workerContext,
+            mountReceiver,
+            IntentFilter(Intent.ACTION_MEDIA_MOUNTED).apply { addDataScheme("file") },
+            ContextCompat.RECEIVER_EXPORTED,
+        )
     }
 
     fun release() {
+        workerContext.unregisterReceiver(mountReceiver)
         stopTracking()
         musicRepository.unregisterWorker(this)
         musicRepository.removeIndexingListener(this)
@@ -147,6 +168,34 @@ private constructor(
             wakeLock.acquireSafe()
         } else {
             wakeLock.releaseSafe()
+        }
+        if (state is IndexingState.Completed && mountedWhileIndexing) {
+            mountedWhileIndexing = false
+            if (state.error != null) {
+                Log.i(LOG_TAG, "Load failed while a volume was being mounted, loading again")
+                requestIndex(true)
+            }
+        }
+    }
+
+    /**
+     * At boot, the USB stick holding the music folders can be mounted after the first load
+     * started. That load then fails (the folders cannot be opened), and nothing would load the
+     * library again until a manual rescan. Load again once a volume is mounted.
+     */
+    private fun onVolumeMounted() {
+        if (musicSettings.locationMode != LocationMode.SAF) {
+            // MediaStore notices new volumes by itself.
+            return
+        }
+        when (val state = musicRepository.indexingState) {
+            is IndexingState.Indexing -> mountedWhileIndexing = true
+            is IndexingState.Completed ->
+                if (state.error != null || musicRepository.library?.empty() != false) {
+                    Log.i(LOG_TAG, "Volume mounted after a failed or empty load, loading again")
+                    requestIndex(true)
+                }
+            null -> {}
         }
     }
 
@@ -232,5 +281,7 @@ private constructor(
 
     companion object {
         const val WAKELOCK_TIMEOUT_MS = 60 * 1000L
+        /** Same tag as the music loading messages logged in release builds. */
+        private const val LOG_TAG = "AuxioMusic"
     }
 }
