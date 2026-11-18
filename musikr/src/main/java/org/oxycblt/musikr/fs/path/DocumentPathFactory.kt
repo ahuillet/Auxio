@@ -117,9 +117,9 @@ private class DocumentPathFactoryImpl(
                 // of if it's internal or not.
                 DOCUMENT_URI_PRIMARY_NAME -> volumeManager.getInternalVolume()
                 // Removable storage has a volume prefix of it's UUID, try to find it
-                // within StorageManager's volume list.
-                else ->
-                    volumeManager.getVolumes().find { it is Volume.External && it.id == split[0] }
+                // within StorageManager's volume list. Not mounted yet (USB stick mounted after
+                // the app started): known by its UUID, so that the cached library can be used.
+                else -> volumeManager.getExternalVolume(split[0])
             }
         val relativePath = split.getOrNull(1) ?: return null
         return Path(volume ?: return null, Components.parseUnix(relativePath))

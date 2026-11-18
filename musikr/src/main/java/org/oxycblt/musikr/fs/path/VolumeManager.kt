@@ -40,6 +40,13 @@ internal interface VolumeManager {
      */
     fun getVolumes(): List<Volume>
 
+    /**
+     * The external volume with the UUID [id]: the mounted one, or, while it is not mounted (USB
+     * stick mounted after the app started), one known by its UUID only. Both are equal, so paths
+     * found before and after the mount are the same.
+     */
+    fun getExternalVolume(id: String): Volume.External
+
     companion object {
         fun from(context: Context): VolumeManager =
             VolumeManagerImpl(context.getSystemService(StorageManager::class.java))
@@ -55,9 +62,13 @@ private class VolumeManagerImpl(private val storageManager: StorageManager) : Vo
             if (it.isInternalCompat) {
                 InternalVolumeImpl(it)
             } else {
-                ExternalVolumeImpl(it)
+                ExternalVolumeImpl(it.uuidCompat, it)
             }
         }
+
+    override fun getExternalVolume(id: String): Volume.External =
+        getVolumes().find { it is Volume.External && it.id == id } as Volume.External?
+            ?: ExternalVolumeImpl(id, null)
 
     private data class InternalVolumeImpl(val storageVolume: StorageVolume) : Volume.Internal {
         override val mediaStoreName
@@ -69,16 +80,27 @@ private class VolumeManagerImpl(private val storageManager: StorageManager) : Vo
         override fun resolveName(context: Context) = storageVolume.getDescriptionCompat(context)
     }
 
-    private data class ExternalVolumeImpl(val storageVolume: StorageVolume) : Volume.External {
-        override val id
-            get() = storageVolume.uuidCompat
-
+    /**
+     * An external volume, told apart by its UUID only: the same whether it was found mounted
+     * ([storageVolume] known) or not mounted yet ([storageVolume] null, see [getExternalVolume]).
+     */
+    private class ExternalVolumeImpl(override val id: String?, val storageVolume: StorageVolume?) :
+        Volume.External {
         override val mediaStoreName
-            get() = storageVolume.mediaStoreVolumeNameCompat
+            get() = storageVolume?.mediaStoreVolumeNameCompat
 
         override val components
-            get() = storageVolume.directoryCompat?.let(Components.Companion::parseUnix)
+            get() = storageVolume?.directoryCompat?.let(Components.Companion::parseUnix)
 
-        override fun resolveName(context: Context) = storageVolume.getDescriptionCompat(context)
+        override fun resolveName(context: Context) =
+            storageVolume?.getDescriptionCompat(context) ?: id.orEmpty()
+
+        override fun equals(other: Any?) =
+            other is ExternalVolumeImpl &&
+                if (id != null) id == other.id else storageVolume == other.storageVolume
+
+        override fun hashCode() = id?.hashCode() ?: storageVolume.hashCode()
+
+        override fun toString() = "ExternalVolume($id${if (storageVolume == null) ", not mounted" else ""})"
     }
 }
