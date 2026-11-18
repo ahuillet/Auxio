@@ -254,6 +254,11 @@ constructor(
     @Volatile override var library: MutableLibrary? = null
     @Volatile private var previousCompletedState: IndexingState.Completed? = null
     @Volatile private var currentIndexingState: IndexingState? = null
+    /**
+     * Number of playlist edits so far. A load reads the playlists when it starts, so a load during
+     * which this changed holds outdated playlists.
+     */
+    @Volatile private var playlistEdits = 0L
     override val indexingState: IndexingState?
         get() = currentIndexingState ?: previousCompletedState
 
@@ -322,7 +327,7 @@ constructor(
         val library = synchronized(this) { library ?: return }
         L.d("Creating playlist $name with ${songs.size} songs")
         val newLibrary = library.createPlaylist(name, songs)
-        synchronized(this) { this.library = newLibrary }
+        setEditedLibrary(newLibrary)
         withContext(Dispatchers.Main) { dispatchLibraryChange(device = false, user = true) }
     }
 
@@ -330,7 +335,7 @@ constructor(
         val library = synchronized(this) { library ?: return }
         L.d("Renaming $playlist to $name")
         val newLibrary = library.renamePlaylist(playlist, name)
-        synchronized(this) { this.library = newLibrary }
+        setEditedLibrary(newLibrary)
         withContext(Dispatchers.Main) { dispatchLibraryChange(device = false, user = true) }
     }
 
@@ -338,7 +343,7 @@ constructor(
         val library = synchronized(this) { library ?: return }
         L.d("Deleting $playlist")
         val newLibrary = library.deletePlaylist(playlist)
-        synchronized(this) { this.library = newLibrary }
+        setEditedLibrary(newLibrary)
         withContext(Dispatchers.Main) { dispatchLibraryChange(device = false, user = true) }
     }
 
@@ -346,7 +351,7 @@ constructor(
         val library = synchronized(this) { library ?: return }
         L.d("Adding ${songs.size} songs to $playlist")
         val newLibrary = library.addToPlaylist(playlist, songs)
-        synchronized(this) { this.library = newLibrary }
+        setEditedLibrary(newLibrary)
         withContext(Dispatchers.Main) { dispatchLibraryChange(device = false, user = true) }
     }
 
@@ -354,8 +359,14 @@ constructor(
         val library = synchronized(this) { library ?: return }
         L.d("Rewriting $playlist with ${songs.size} songs")
         val newLibrary = library.rewritePlaylist(playlist, songs)
-        synchronized(this) { this.library = newLibrary }
+        setEditedLibrary(newLibrary)
         withContext(Dispatchers.Main) { dispatchLibraryChange(device = false, user = true) }
+    }
+
+    @Synchronized
+    private fun setEditedLibrary(newLibrary: MutableLibrary) {
+        library = newLibrary
+        playlistEdits++
     }
 
     @Synchronized
@@ -410,6 +421,7 @@ constructor(
         val interpretation = Interpretation(nameFactory, separators)
         val config = Config(fs, storage, interpretation)
         L.d("Running index...")
+        val playlistEditsAtStart = playlistEdits
         val start = System.currentTimeMillis()
         val result = Musikr.new(context, config).run(::emitIndexingProgress)
         // Logged in release builds too, to time the library load at the car start.
@@ -426,10 +438,19 @@ constructor(
         // This will more or less block until all required item translation and
         // cleanup finishes.
         L.d("Emitting new library")
-        emitLibrary(result.library)
+        val emitted = emitLibrary(result.library, playlistEditsAtStart)
         // Clean up old data that is now impossible for the app to be using.
         L.d("Cleanup")
         result.cleanup()
+        if (!emitted) {
+            // A playlist was edited while loading, so the playlists read at the start are
+            // outdated. Applying them would undo the edit on screen, and a later edit of the
+            // same playlist would then save the outdated list. Load again instead; the cache
+            // makes it quicker.
+            Log.i(LOG_TAG, "Playlists edited while loading, loading again")
+            requestIndex(true)
+            return
+        }
         // Finish up loading.
         L.d("Indexing complete")
         emitIndexingCompletion(null)
@@ -445,12 +466,21 @@ constructor(
         }
     }
 
-    private suspend fun emitLibrary(newLibrary: MutableLibrary) {
+    /**
+     * Make [newLibrary] the current library, unless a playlist was edited since the load that
+     * produced it started.
+     *
+     * @return false if [newLibrary] was discarded because of a playlist edit.
+     */
+    private suspend fun emitLibrary(newLibrary: MutableLibrary, playlistEditsAtStart: Long): Boolean {
         val deviceLibraryChanged: Boolean
         val userLibraryChanged: Boolean
         // We want to make sure that all reads and writes are synchronized due to the sheer
         // amount of consumers of MusicRepository.
         synchronized(this) {
+            if (playlistEdits != playlistEditsAtStart) {
+                return false
+            }
             // It's possible that this reload might have changed nothing, so make sure that
             // hasn't happened before dispatching a change to all consumers.
 
@@ -465,7 +495,7 @@ constructor(
             userLibraryChanged = this.library?.playlists != newLibrary.playlists
             if (!deviceLibraryChanged && !userLibraryChanged) {
                 L.d("Library has not changed, skipping update")
-                return
+                return true
             }
 
             this.library = newLibrary
@@ -476,6 +506,7 @@ constructor(
         withContext(Dispatchers.Main) {
             dispatchLibraryChange(deviceLibraryChanged, userLibraryChanged)
         }
+        return true
     }
 
     private suspend fun emitIndexingCompletion(error: Exception?) {
