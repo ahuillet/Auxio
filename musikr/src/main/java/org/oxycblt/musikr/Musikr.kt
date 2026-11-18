@@ -165,9 +165,23 @@ private class MusikrImpl(
     override suspend fun loadCached(): MutableLibrary? =
         withContext(Dispatchers.IO) {
             val storage = config.storage
-            val cached =
-                storage.cache.readAll(config.fs::resolveCachedPath)?.filter { it.audio != null }
+            var volumeUnknown = false
+            val all =
+                storage.cache.readAll { uri, components ->
+                    config.fs.resolveCachedPath(uri, components).also { if (it == null) volumeUnknown = true }
+                }
+            val cached = all?.filter { it.audio != null }
             if (cached.isNullOrEmpty()) {
+                // Why the library waits for the complete load (read on the car without ADB)
+                android.util.Log.i(
+                    "Musikr",
+                    "Cached library unusable: " +
+                        when {
+                            volumeUnknown -> "music folder's volume not known (USB stick not mounted yet?)"
+                            all == null -> "cache rows without their file details yet (first load after the update?)"
+                            else -> "cache empty"
+                        },
+                )
                 return@withContext null
             }
             // Same covers as a complete load gives, each checked once. A cover that cannot be
