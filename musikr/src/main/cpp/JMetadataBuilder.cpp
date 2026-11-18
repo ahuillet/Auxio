@@ -208,7 +208,8 @@ jobject JMetadataBuilder::build() {
     auto jId3v2Map = id3v2.getObject();
     auto jXiphMap = xiph.getObject();
     auto jMp4Map = mp4.getObject();
-    if (cover.has_value()) {
+    // MG4 head unit: covers are never used, so the picture is not copied to Java.
+    if (false && cover.has_value()) {
         JByteArrayRef jCoverArray { env, cover.value() };
         jobject result = env->NewObject(*jMetadataClass, jMetadataInitMethod,
                 **jId3v2Map, **jXiphMap, **jMp4Map, *jCoverArray, *jProperties);
