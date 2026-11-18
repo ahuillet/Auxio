@@ -24,6 +24,8 @@
         android:textColor="@color/sel_activatable_text_secondary"
         tools:text="11:38" />
 
+    <!-- Remaining time, e.g. "−2:41". Its minimum width is set from the track duration
+         so the label keeps one width for the whole track. -->
     <TextView
         android:id="@+id/seek_bar_duration"
         android:layout_width="wrap_content"
@@ -31,8 +33,10 @@
         android:layout_gravity="bottom|end"
         android:layout_marginEnd="@dimen/spacing_medium"
         android:layout_marginBottom="@dimen/spacing_tiny"
+        android:fontFeatureSettings="tnum"
+        android:gravity="end"
         android:textAppearance="?attr/textAppearanceBodySmall"
         android:textColor="?android:attr/textColorSecondary"
-        tools:text="16:16" />
+        tools:text="−4:38" />
 
 </FrameLayout>

@@ -21,7 +21,9 @@ package org.oxycblt.auxio.playback.ui
 import android.content.Context
 import android.util.AttributeSet
 import com.google.android.material.slider.Slider
+import kotlin.math.ceil
 import kotlin.math.max
+import org.oxycblt.auxio.R
 import org.oxycblt.auxio.databinding.ViewSeekBarBinding
 import org.oxycblt.auxio.playback.dsToSecs
 import org.oxycblt.auxio.playback.formatDurationDs
@@ -43,6 +45,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     Slider.OnChangeListener {
     private val binding = ViewSeekBarBinding.inflate(context.inflater, this, true)
     private var displayedPositionSecs: Long? = null
+    private var displayedDurationSecs: Long? = null
+    private var displayedRemainingSecs: Long? = null
 
     init {
         binding.seekBarSlider.addOnSliderTouchListener(this)
@@ -75,7 +79,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
 
     /**
      * The current duration, in deci-seconds (1/10th of a second). This is the end value of the
-     * SeekBar and is indicated by the end TextView in the layout.
+     * SeekBar. The end TextView in the layout shows the time remaining until it.
      */
     var durationDs: Long
         get() = binding.seekBarSlider.valueTo.toLong()
@@ -92,7 +96,18 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
                 binding.seekBarSlider.value = to.toFloat()
             }
             binding.seekBarSlider.valueTo = to.toFloat()
-            binding.seekBarDuration.text = value.formatDurationDs(false)
+            displayedDurationSecs = if (value > 0) value.dsToSecs() else null
+            // The remaining time never takes more room than the whole duration with a minus
+            // sign, so reserve that width once per track: the label then neither moves nor
+            // resizes as it counts down (e.g. from "−10:00" to "−9:59").
+            val durationLabel = binding.seekBarDuration
+            durationLabel.minWidth =
+                ceil(
+                        durationLabel.paint.measureText(
+                            MINUS_SIGN + value.formatDurationDs(false)))
+                    .toInt() + durationLabel.paddingStart + durationLabel.paddingEnd
+            displayedRemainingSecs = null
+            updateRemainingLabel(positionDs)
         }
 
     override fun onStartTrackingTouch(slider: Slider) {
@@ -122,6 +137,32 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         // Reassigning even identical text requests layout because the label wraps its content.
         binding.seekBarPosition.text = seconds.formatDurationSecs(true)
         displayedPositionSecs = seconds
+        updateRemainingLabel(positionDs)
+    }
+
+    /**
+     * Show the time left as a negative value, e.g. "−2:41". It is computed from whole seconds so
+     * that the elapsed and remaining labels always add up to the track duration.
+     */
+    private fun updateRemainingLabel(positionDs: Long) {
+        val durationSecs = displayedDurationSecs
+        val label = binding.seekBarDuration
+        if (durationSecs == null) {
+            // Unknown duration, keep the "--:--" placeholder.
+            label.text = 0L.formatDurationSecs(false)
+            label.contentDescription = null
+            displayedRemainingSecs = null
+            return
+        }
+        val remainingSecs = max(durationSecs - positionDs.dsToSecs(), 0)
+        if (displayedRemainingSecs == remainingSecs) {
+            return
+        }
+        val remaining = remainingSecs.formatDurationSecs(true)
+        label.text = MINUS_SIGN + remaining
+        // Spoken as "2:41 remaining" rather than "minus 2:41".
+        label.contentDescription = context.getString(R.string.fmt_remaining_time, remaining)
+        displayedRemainingSecs = remainingSecs
     }
 
     /** A listener for SeekBar interactions. */
@@ -133,5 +174,13 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
          * @param positionDs The position to seek to, in deci-seconds (1/10th of a second).
          */
         fun onSeekConfirmed(positionDs: Long)
+    }
+
+    private companion object {
+        /**
+         * U+2212 MINUS SIGN: unlike the hyphen, it is as wide as the tabular digits and sits at
+         * their mid-height. It is a constant prefix, so it never makes the label jitter.
+         */
+        const val MINUS_SIGN = "−"
     }
 }

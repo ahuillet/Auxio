@@ -485,6 +485,8 @@
     <!-- As in the total duration of all songs in the music library -->
     <string name="fmt_lib_total_duration">Total duration: %s</string>
     <string name="fmt_lib_total_size">Total size: %s</string>
+    <!-- Spoken description of the remaining playback time shown as "-2:41" -->
+    <string name="fmt_remaining_time">%s remaining</string>
 
     <plurals name="fmt_song_count">
         <item quantity="one">%d song</item>
