@@ -32,11 +32,13 @@ import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import org.oxycblt.musikr.tag.Date
 import org.oxycblt.musikr.util.correctWhitespace
 import org.oxycblt.musikr.util.splitEscaped
 
-@Database(entities = [CachedFileData::class], version = 70, exportSchema = false)
+@Database(entities = [CachedFileData::class], version = 71, exportSchema = false)
 internal abstract class CacheDatabase : RoomDatabase() {
     abstract fun readDao(): CacheReadDao
 
@@ -49,8 +51,23 @@ internal abstract class CacheDatabase : RoomDatabase() {
                     CacheDatabase::class.java,
                     "music_cache.db",
                 )
+                .addMigrations(MIGRATION_70_71)
                 .fallbackToDestructiveMigration(true)
                 .build()
+
+        /**
+         * Adds the file details needed to rebuild the library from the cache alone. They stay
+         * empty in existing rows until the next complete load fills them, without reading the
+         * songs again, so no cached tags are lost.
+         */
+        private val MIGRATION_70_71 =
+            object : Migration(70, 71) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE CachedFileData ADD COLUMN path TEXT")
+                    db.execSQL("ALTER TABLE CachedFileData ADD COLUMN size INTEGER")
+                    db.execSQL("ALTER TABLE CachedFileData ADD COLUMN fsMimeType TEXT")
+                }
+            }
     }
 }
 
@@ -85,6 +102,12 @@ internal interface CacheWriteDao {
 internal data class CachedFileData(
     @PrimaryKey val uri: Uri,
     val modifiedMs: Long,
+    /** Path of the file relative to its volume, separated by "/". Null in rows before v71. */
+    val path: String?,
+    /** Size of the file in bytes. Null in rows before v71. */
+    val size: Long?,
+    /** MIME type of the file as given by the file system. Null in rows before v71. */
+    val fsMimeType: String?,
     val addedMs: Long,
     val mimeType: String?,
     val durationMs: Long?,

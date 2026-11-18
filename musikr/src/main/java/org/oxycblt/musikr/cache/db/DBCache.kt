@@ -27,7 +27,10 @@ import org.oxycblt.musikr.cache.Cache
 import org.oxycblt.musikr.cache.CacheResult
 import org.oxycblt.musikr.cache.CachedFile
 import org.oxycblt.musikr.cache.MutableCache
+import org.oxycblt.musikr.fs.AddedMs
+import org.oxycblt.musikr.fs.Components
 import org.oxycblt.musikr.fs.File
+import org.oxycblt.musikr.fs.Path
 import org.oxycblt.musikr.metadata.Properties
 import org.oxycblt.musikr.tag.parse.ParsedTags
 
@@ -48,8 +51,52 @@ class DBCache private constructor(private val readDao: CacheReadDao) : Cache {
         if (dbSong.modifiedMs != file.modifiedMs) {
             return CacheResult.Stale(file, dbSong.addedMs)
         }
-        val song =
-            CachedFile(
+        return CacheResult.Hit(dbSong.toCachedFile(file))
+    }
+
+    override suspend fun readAll(resolvePath: (Uri, Components) -> Path?): List<CachedFile>? {
+        val rows = readDao.selectAllSongs()
+        // The database cannot change before the walk that follows, keep this copy for it.
+        mappingLock.withLock { mapping = rows.associateBy { it.uri } }
+        val songs = mutableListOf<CachedFile>()
+        for (row in rows) {
+            if (row.mimeType == null) {
+                // Not a song, would be skipped by a complete load as well.
+                continue
+            }
+            // Rows written before these details were stored make the list unusable until
+            // the next complete load has filled them in.
+            val components = Components.parseUnix(row.path ?: return null)
+            val file =
+                File(
+                    uri = row.uri,
+                    path = resolvePath(row.uri, components) ?: return null,
+                    addedMs = UnresolvedAddedMs,
+                    modifiedMs = row.modifiedMs,
+                    mimeType = row.fsMimeType ?: return null,
+                    size = row.size ?: return null,
+                    parent = null,
+                )
+            songs.add(row.toCachedFile(file))
+        }
+        return songs
+    }
+
+    /**
+     * Whether the row of [cachedFile], as read at the start of this load, lacks or has outdated
+     * file details. Rows written during this load are complete and not checked.
+     */
+    internal suspend fun hasOutdatedDetails(cachedFile: CachedFile): Boolean {
+        val row = mappingLock.withLock { mapping?.get(cachedFile.file.uri) } ?: return false
+        val file = cachedFile.file
+        return row.path != file.path.components.unixString ||
+            row.size != file.size ||
+            row.fsMimeType != file.mimeType
+    }
+
+    private fun CachedFileData.toCachedFile(file: File): CachedFile {
+        val dbSong = this
+        return CachedFile(
                 file,
                 dbSong.mimeType?.let {
                     Audio(
@@ -87,7 +134,6 @@ class DBCache private constructor(private val readDao: CacheReadDao) : Cache {
                 },
                 addedMs = dbSong.addedMs,
             )
-        return CacheResult.Hit(song)
     }
 
     /**
@@ -127,6 +173,9 @@ private constructor(private val inner: DBCache, private val writeDao: CacheWrite
     MutableCache {
     override suspend fun read(file: File) = inner.read(file)
 
+    override suspend fun readAll(resolvePath: (Uri, Components) -> Path?) =
+        inner.readAll(resolvePath)
+
     override suspend fun write(cachedFile: CachedFile) {
         writeDao.updateSong(cachedFile.toDbData())
     }
@@ -138,6 +187,10 @@ private constructor(private val inner: DBCache, private val writeDao: CacheWrite
     }
 
     override suspend fun cleanup(excluding: List<CachedFile>) {
+        // Songs that came from the cache are not written back. Store the file details missing
+        // from older rows (or changed without the file being modified) now, so that the next
+        // start can show the library from the cache.
+        writeAll(excluding.filter { inner.hasOutdatedDetails(it) })
         writeDao.deleteExcludingUris(excluding.mapTo(mutableSetOf()) { it.file.uri.toString() })
         // Cleanup ends a load: the next one must see what this one wrote.
         inner.invalidate()
@@ -164,10 +217,18 @@ private constructor(private val inner: DBCache, private val writeDao: CacheWrite
     }
 }
 
+/** Cached songs already have their date added, it is never resolved from their [File]. */
+private object UnresolvedAddedMs : AddedMs {
+    override suspend fun resolve(): Long? = null
+}
+
 private fun CachedFile.toDbData() =
     CachedFileData(
         uri = file.uri,
         modifiedMs = file.modifiedMs,
+        path = file.path.components.unixString,
+        size = file.size,
+        fsMimeType = file.mimeType,
         addedMs = addedMs,
         mimeType = audio?.properties?.mimeType,
         durationMs = audio?.properties?.durationMs,
