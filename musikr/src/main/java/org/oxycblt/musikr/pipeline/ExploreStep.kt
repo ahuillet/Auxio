@@ -19,6 +19,8 @@
 package org.oxycblt.musikr.pipeline
 
 import android.content.Context
+import android.util.Log
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -49,12 +51,15 @@ private class ExploreStepImpl(private val fs: FS, private val storage: Storage) 
         scope: CoroutineScope,
         explored: Channel<Explored>,
     ): Deferred<Result<Unit>> {
+        val startMs = System.currentTimeMillis()
+        val stats = Stats()
         val files = Channel<File>(Channel.UNLIMITED)
         val filesTask = fs.explore(files)
 
         val classified = Channel<Classified>(Channel.UNLIMITED)
         val classifiedTask =
             scope.mapParallel(PARALLELISM, files, classified, Dispatchers.IO) { file ->
+                stats.files.incrementAndGet()
                 if (
                     file.mimeType == M3U.MIME_TYPE ||
                         (!file.mimeType.startsWith("audio/") &&
@@ -65,9 +70,18 @@ private class ExploreStepImpl(private val fs: FS, private val storage: Storage) 
                     return@mapParallel Finalized(NotAudio)
                 }
                 when (val cacheResult = storage.cache.read(file)) {
-                    is CacheResult.Hit -> NeedsHydration(cacheResult.file)
-                    is CacheResult.Stale -> Finalized(NewSong(cacheResult.file))
-                    is CacheResult.Miss -> Finalized(NewSong(cacheResult.file))
+                    is CacheResult.Hit -> {
+                        stats.hits.incrementAndGet()
+                        NeedsHydration(cacheResult.file)
+                    }
+                    is CacheResult.Stale -> {
+                        stats.stale.incrementAndGet()
+                        Finalized(NewSong(cacheResult.file))
+                    }
+                    is CacheResult.Miss -> {
+                        stats.misses.incrementAndGet()
+                        Finalized(NewSong(cacheResult.file))
+                    }
                 }
             }
 
@@ -83,8 +97,12 @@ private class ExploreStepImpl(private val fs: FS, private val storage: Storage) 
                                 val result = audio.coverId?.let { id -> storage.covers.obtain(id) }
                             ) {
                                 is CoverResult.Hit -> result.cover
-                                is CoverResult.Miss ->
+                                is CoverResult.Miss -> {
+                                    // The cached tags are fine, but the song is read again from
+                                    // the file to find its cover.
+                                    stats.coverMisses.incrementAndGet()
                                     return@mapParallel Finalized(NewSong(item.cachedFile.file))
+                                }
                                 null -> null
                             }
 
@@ -114,6 +132,14 @@ private class ExploreStepImpl(private val fs: FS, private val storage: Storage) 
                 for (item in finalized) {
                     it.send(item.explored)
                 }
+                // Always logged, release builds included: this tells whether a slow start comes
+                // from walking the folders or from songs being read again.
+                Log.i(
+                    TAG,
+                    "Explored ${stats.files} files in ${System.currentTimeMillis() - startMs} ms: " +
+                        "${stats.hits} cached, ${stats.stale} modified, ${stats.misses} new, " +
+                        "${stats.coverMisses} cached without their cover",
+                )
                 for (playlist in playlists) {
                     it.send(playlist)
                 }
@@ -128,7 +154,16 @@ private class ExploreStepImpl(private val fs: FS, private val storage: Storage) 
 
     private data class Finalized(val explored: Explored) : Classified
 
+    private class Stats {
+        val files = AtomicInteger()
+        val hits = AtomicInteger()
+        val stale = AtomicInteger()
+        val misses = AtomicInteger()
+        val coverMisses = AtomicInteger()
+    }
+
     private companion object {
         const val PARALLELISM = 8
+        const val TAG = "Musikr"
     }
 }
