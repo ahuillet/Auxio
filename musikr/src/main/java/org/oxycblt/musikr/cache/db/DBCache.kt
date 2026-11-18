@@ -90,6 +90,15 @@ class DBCache private constructor(private val readDao: CacheReadDao) : Cache {
         return CacheResult.Hit(song)
     }
 
+    /**
+     * Forget the in-memory copy of the database, so that the next load reads the songs written
+     * during this one. Otherwise, as this instance lives as long as the app, every song added or
+     * modified since the app started would be read from its file again at every reload.
+     */
+    internal suspend fun invalidate() {
+        mappingLock.withLock { mapping = null }
+    }
+
     companion object {
         /**
          * Create a new instance of [DBCache] from the given [context].
@@ -130,6 +139,8 @@ private constructor(private val inner: DBCache, private val writeDao: CacheWrite
 
     override suspend fun cleanup(excluding: List<CachedFile>) {
         writeDao.deleteExcludingUris(excluding.mapTo(mutableSetOf()) { it.file.uri.toString() })
+        // Cleanup ends a load: the next one must see what this one wrote.
+        inner.invalidate()
     }
 
     companion object {
