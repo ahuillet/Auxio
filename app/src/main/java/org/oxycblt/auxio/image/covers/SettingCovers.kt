@@ -53,6 +53,9 @@ class SettingCoversImpl @Inject constructor(private val imageSettings: ImageSett
     SettingCovers {
     override suspend fun mutate(context: Context, revision: UUID): MutableCovers<out Cover> {
         val coverStorage = CoverStorage.at(context.coversDir())
+        // MG4 head unit: covers are never shown, so none are looked for, extracted or stored,
+        // whatever the setting. NullCovers' cleanup also deletes covers stored before.
+        if (DISABLED) return NullCovers(coverStorage)
         val transcoding =
             when (imageSettings.coverMode) {
                 CoverMode.OFF -> return NullCovers(coverStorage)
@@ -70,6 +73,10 @@ class SettingCoversImpl @Inject constructor(private val imageSettings: ImageSett
             )
         val fsCovers = MutableFSCovers(context)
         return MutableChainedCovers(storedCovers, fsCovers)
+    }
+
+    private companion object {
+        const val DISABLED = true
     }
 }
 

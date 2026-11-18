@@ -28,20 +28,5 @@
 
     </PreferenceCategory>
 
-    <PreferenceCategory app:title="@string/set_images">
-
-        <org.oxycblt.auxio.settings.ui.IntListPreference
-            app:defaultValue="@integer/cover_mode_balanced"
-            app:entries="@array/entries_cover_mode"
-            app:entryValues="@array/values_cover_mode"
-            app:key="@string/set_key_cover_mode"
-            app:title="@string/set_cover_mode" />
-
-        <SwitchPreferenceCompat
-            app:defaultValue="false"
-            app:key="@string/set_key_square_covers"
-            app:summary="@string/set_square_covers_desc"
-            app:title="@string/set_square_covers" />
-
-    </PreferenceCategory>
+    <!-- MG4 head unit: no covers at all (SettingCovers), so no image settings. -->
 </PreferenceScreen>
