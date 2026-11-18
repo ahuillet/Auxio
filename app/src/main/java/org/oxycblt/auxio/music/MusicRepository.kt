@@ -19,6 +19,7 @@
 package org.oxycblt.auxio.music
 
 import android.content.Context
+import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
 import javax.inject.Inject
@@ -375,6 +376,7 @@ constructor(
             // Music loading process failed due to something we have not handled.
             L.e("Music indexing failed")
             L.e(e.stackTraceToString())
+            Log.w(LOG_TAG, "Library load failed", e)
             emitIndexingCompletion(e)
         }
     }
@@ -410,7 +412,12 @@ constructor(
         L.d("Running index...")
         val start = System.currentTimeMillis()
         val result = Musikr.new(context, config).run(::emitIndexingProgress)
-        L.d("Index finished in ${System.currentTimeMillis() - start}ms")
+        // Logged in release builds too, to time the library load at the car start.
+        Log.i(
+            LOG_TAG,
+            "Library loaded in ${System.currentTimeMillis() - start} ms " +
+                "[cache=$withCache, songs=${result.library.songs.size}]",
+        )
         // Music loading completed, update the revision right now so we re-use this work
         // later.
         L.d("Revisioning from $currentRevision -> $newRevision")
@@ -490,5 +497,10 @@ constructor(
         for (listener in updateListeners) {
             listener.onMusicChanges(changes)
         }
+    }
+
+    private companion object {
+        /** Tag of the few music loading messages logged in release builds as well. */
+        const val LOG_TAG = "AuxioMusic"
     }
 }
