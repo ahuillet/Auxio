@@ -36,12 +36,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import org.oxycblt.musikr.fs.AddedMs
+import org.oxycblt.musikr.fs.Components
 import org.oxycblt.musikr.fs.Directory
 import org.oxycblt.musikr.fs.FS
 import org.oxycblt.musikr.fs.FSUpdate
 import org.oxycblt.musikr.fs.File
 import org.oxycblt.musikr.fs.Location
 import org.oxycblt.musikr.fs.Path
+import org.oxycblt.musikr.fs.Volume
 import org.oxycblt.musikr.fs.track.LocationObserver
 import org.oxycblt.musikr.util.tryAsync
 import org.oxycblt.musikr.util.tryAsyncWith
@@ -83,6 +85,30 @@ private constructor(
         }
 
         awaitClose { observers.forEach { observer -> observer.release() } }
+    }
+
+    override fun resolveCachedPath(uri: Uri, components: Components): Path? {
+        // explore() gives each file the volume of the music folder it was found in, and the
+        // folder's path followed by the names of the folders down to the file. Find that folder
+        // from the tree the file uri was built from.
+        val treeId =
+            try {
+                DocumentsContract.getTreeDocumentId(uri)
+            } catch (e: Exception) {
+                return null
+            }
+        val location =
+            query.source.find {
+                it.uri.authority == uri.authority &&
+                    DocumentsContract.getTreeDocumentId(it.uri) == treeId
+            } ?: return null
+        val root = location.path
+        if (root.volume is Volume.ThirdParty || !root.components.contains(components)) {
+            // The volume is not known (not mounted), or the file was found under another path:
+            // the path explore() would give now cannot be told.
+            return null
+        }
+        return Path(root.volume, components)
     }
 
     private fun CoroutineScope.exploreDirectoryImpl(

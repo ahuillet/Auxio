@@ -420,10 +420,19 @@ constructor(
         val storage = Storage(cache, covers, storedPlaylists)
         val interpretation = Interpretation(nameFactory, separators)
         val config = Config(fs, storage, interpretation)
-        L.d("Running index...")
+        val musikr = Musikr.new(context, config)
         val playlistEditsAtStart = playlistEdits
         val start = System.currentTimeMillis()
-        val result = Musikr.new(context, config).run(::emitIndexingProgress)
+        if (withCache && synchronized(this) { library == null }) {
+            // First load since the app started (at every car start): show the library as the
+            // cache has it right away, so that it can be browsed and the queue restored, instead
+            // of waiting for every music folder to be walked. The walk below then applies what
+            // changed on the storage, if anything.
+            emitIndexingProgress(IndexingProgress.Indeterminate)
+            emitCachedLibrary(musikr, playlistEditsAtStart, start)
+        }
+        L.d("Running index...")
+        val result = musikr.run(::emitIndexingProgress)
         // Logged in release builds too, to time the library load at the car start.
         Log.i(
             LOG_TAG,
@@ -454,6 +463,29 @@ constructor(
         // Finish up loading.
         L.d("Indexing complete")
         emitIndexingCompletion(null)
+    }
+
+    private suspend fun emitCachedLibrary(musikr: Musikr, playlistEditsAtStart: Long, start: Long) {
+        val cachedLibrary =
+            try {
+                musikr.loadCached()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Not fatal, the complete load still runs.
+                Log.w(LOG_TAG, "Unable to load the library from the cache", e)
+                null
+            }
+        if (cachedLibrary == null || cachedLibrary.empty()) {
+            Log.i(LOG_TAG, "Library not available from the cache, waiting for the complete load")
+            return
+        }
+        emitLibrary(cachedLibrary, playlistEditsAtStart)
+        Log.i(
+            LOG_TAG,
+            "Library loaded from the cache in ${System.currentTimeMillis() - start} ms " +
+                "[songs=${cachedLibrary.songs.size}], now checking the music folders",
+        )
     }
 
     private suspend fun emitIndexingProgress(progress: IndexingProgress) {

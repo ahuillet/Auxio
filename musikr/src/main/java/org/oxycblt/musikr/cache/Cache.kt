@@ -18,7 +18,10 @@
  
 package org.oxycblt.musikr.cache
 
+import android.net.Uri
+import org.oxycblt.musikr.fs.Components
 import org.oxycblt.musikr.fs.File
+import org.oxycblt.musikr.fs.Path
 import org.oxycblt.musikr.metadata.Properties
 import org.oxycblt.musikr.tag.parse.ParsedTags
 
@@ -41,6 +44,17 @@ interface Cache {
      * @return a [CacheResult] representing the result of the operation.
      */
     suspend fun read(file: File): CacheResult
+
+    /**
+     * Read every cached song with the details of its file, without accessing the file system, to
+     * show the library before the files are walked.
+     *
+     * @param resolvePath Rebuilds the [Path] of a cached file from its uri and its path
+     *   components relative to its volume, or returns null if it cannot.
+     * @return Every cached song, or null if the cache cannot rebuild all of them (unsupported, or
+     *   some song is missing a detail). A partial list is never returned.
+     */
+    suspend fun readAll(resolvePath: (Uri, Components) -> Path?): List<CachedFile>? = null
 }
 
 /**

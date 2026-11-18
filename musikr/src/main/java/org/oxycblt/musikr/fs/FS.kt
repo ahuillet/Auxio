@@ -27,6 +27,14 @@ interface FS {
     suspend fun explore(files: Channel<File>): Deferred<Result<Unit>>
 
     fun track(): Flow<FSUpdate>
+
+    /**
+     * Rebuild the [Path] that [explore] gives the file at [uri], from its path [components]
+     * relative to its volume, without accessing the file.
+     *
+     * @return The path, or null if this file system cannot rebuild it exactly.
+     */
+    fun resolveCachedPath(uri: Uri, components: Components): Path? = null
 }
 
 sealed interface FSEntry {
