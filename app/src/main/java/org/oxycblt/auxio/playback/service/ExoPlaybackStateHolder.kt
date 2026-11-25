@@ -22,6 +22,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.audiofx.AudioEffect
 import android.provider.OpenableColumns
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -44,6 +45,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -86,7 +88,9 @@ class ExoPlaybackStateHolder(
     private val saveJob = Job()
     private val saveScope = CoroutineScope(Dispatchers.IO + saveJob)
     private val restoreScope = CoroutineScope(Dispatchers.IO + saveJob)
+    private val positionScope = CoroutineScope(Dispatchers.Main + saveJob)
     private var currentSaveJob: Job? = null
+    private var positionSaveJob: Job? = null
     private var openAudioEffectSession = false
 
     var sessionOngoing = false
@@ -487,6 +491,56 @@ class ExoPlaybackStateHolder(
         }
     }
 
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        super.onIsPlayingChanged(isPlaying)
+
+        // The head unit is powered off without stopping the app, so the state saved on track
+        // changes (a few seconds into the song) would be all that is left. Keep the saved
+        // position current while playing, and save everything at once on pause.
+        positionSaveJob?.cancel()
+        positionSaveJob = null
+        if (isPlaying) {
+            positionSaveJob =
+                positionScope.launch {
+                    while (true) {
+                        delay(POSITION_SAVE_INTERVAL.milliseconds)
+                        savePosition()
+                    }
+                }
+        } else if (!player.playWhenReady && sessionOngoing) {
+            // Paused (not merely buffering): write the position right away. This write is not
+            // tied to the save jobs, so a later save (e.g. endSession's) cannot cancel it.
+            val song = player.currentMediaItem?.song ?: return
+            val positionMs = player.currentPosition.coerceAtLeast(0)
+            saveScope.launch(NonCancellable) {
+                if (persistenceRepository.savePosition(song.uid, positionMs)) {
+                    Log.i(LOG_TAG, "Paused, position saved at $positionMs ms")
+                } else {
+                    // The saved state is for another song (track changed less than
+                    // SAVE_BUFFER ago) or there is none: save the whole state.
+                    persistenceRepository.saveState(playbackManager.toSavedState())
+                    Log.i(LOG_TAG, "Paused, state saved at $positionMs ms")
+                }
+            }
+        }
+    }
+
+    private suspend fun savePosition() {
+        if (!sessionOngoing) return
+        val song = player.currentMediaItem?.song ?: return
+        val positionMs = player.currentPosition.coerceAtLeast(0)
+        val written =
+            withContext(Dispatchers.IO) { persistenceRepository.savePosition(song.uid, positionMs) }
+        if (!written && currentSaveJob?.isActive != true) {
+            // Nothing saved yet for this song and no save pending: save the whole state.
+            saveJob {
+                if (sessionOngoing) {
+                    persistenceRepository.saveState(playbackManager.toSavedState())
+                }
+            }
+        }
+    }
+
     override fun onPlaybackStateChanged(playbackState: Int) {
         super.onPlaybackStateChanged(playbackState)
 
@@ -704,5 +758,7 @@ class ExoPlaybackStateHolder(
 
     private companion object {
         const val SAVE_BUFFER = 5000L
+        const val POSITION_SAVE_INTERVAL = 10000L
+        const val LOG_TAG = "AuxioMusic"
     }
 }
