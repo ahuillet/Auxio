@@ -18,9 +18,11 @@
  
 package org.oxycblt.auxio.playback.persist
 
+import androidx.room.withTransaction
 import javax.inject.Inject
 import org.oxycblt.auxio.music.MusicRepository
 import org.oxycblt.auxio.playback.state.PlaybackStateManager
+import org.oxycblt.musikr.Music
 import org.oxycblt.musikr.MusicParent
 import timber.log.Timber as L
 
@@ -39,11 +41,20 @@ interface PersistenceRepository {
      * @param state The [PlaybackStateManager.SavedState] to persist.
      */
     suspend fun saveState(state: PlaybackStateManager.SavedState?): Boolean
+
+    /**
+     * Update only the position of the persisted state, a single small write, if that state is for
+     * the given song.
+     *
+     * @return true if the position was written, false if no state is persisted for that song.
+     */
+    suspend fun savePosition(songUid: Music.UID, positionMs: Long): Boolean
 }
 
 class PersistenceRepositoryImpl
 @Inject
 constructor(
+    private val database: PersistenceDatabase,
     private val playbackStateDao: PlaybackStateDao,
     private val queueDao: QueueDao,
     private val musicRepository: MusicRepository,
@@ -80,49 +91,59 @@ constructor(
     }
 
     override suspend fun saveState(state: PlaybackStateManager.SavedState?): Boolean {
+        // Transform saved state into raw state, which can then be written to the database.
+        val playbackState =
+            state?.let {
+                PlaybackState(
+                    id = 0,
+                    index = it.index,
+                    positionMs = it.positionMs,
+                    repeatMode = it.repeatMode,
+                    songUid = it.songUid,
+                    parentUid = it.parent?.uid,
+                )
+            }
+
+        // Convert the remaining queue information do their database-specific counterparts.
+        val heap =
+            state?.heap?.mapIndexed { i, song -> QueueHeapItem(i, requireNotNull(song).uid) }
+                ?: emptyList()
+
+        val shuffledMapping =
+            state?.shuffledMapping?.mapIndexed { i, index -> QueueShuffledMappingItem(i, index) }
+                ?: emptyList()
+
+        // One transaction: a save cut short (cancelled by a newer save, or the head unit powered
+        // off) leaves the previous state intact instead of an empty or partial one. It also keeps
+        // saves running at the same time from mixing their rows.
         try {
-            playbackStateDao.nukeState()
-            queueDao.nukeHeap()
-            queueDao.nukeShuffledMapping()
+            database.withTransaction {
+                playbackStateDao.nukeState()
+                queueDao.nukeHeap()
+                queueDao.nukeShuffledMapping()
+                if (playbackState != null) {
+                    playbackStateDao.insertState(playbackState)
+                    queueDao.insertHeap(heap)
+                    queueDao.insertShuffledMapping(shuffledMapping)
+                }
+            }
         } catch (e: Exception) {
-            L.e("Unable to clear previous state")
+            L.e("Unable to write new state")
             L.e(e.stackTraceToString())
             return false
         }
 
-        L.d("Successfully cleared previous state")
-        if (state != null) {
-            // Transform saved state into raw state, which can then be written to the database.
-            val playbackState =
-                PlaybackState(
-                    id = 0,
-                    index = state.index,
-                    positionMs = state.positionMs,
-                    repeatMode = state.repeatMode,
-                    songUid = state.songUid,
-                    parentUid = state.parent?.uid,
-                )
-
-            // Convert the remaining queue information do their database-specific counterparts.
-            val heap =
-                state.heap.mapIndexed { i, song -> QueueHeapItem(i, requireNotNull(song).uid) }
-
-            val shuffledMapping =
-                state.shuffledMapping.mapIndexed { i, index -> QueueShuffledMappingItem(i, index) }
-
-            try {
-                playbackStateDao.insertState(playbackState)
-                queueDao.insertHeap(heap)
-                queueDao.insertShuffledMapping(shuffledMapping)
-            } catch (e: Exception) {
-                L.e("Unable to write new state")
-                L.e(e.stackTraceToString())
-                return false
-            }
-
-            L.d("Successfully wrote new state")
-        }
-
+        L.d("Successfully wrote new state")
         return true
+    }
+
+    override suspend fun savePosition(songUid: Music.UID, positionMs: Long): Boolean {
+        return try {
+            playbackStateDao.updatePosition(songUid, positionMs) > 0
+        } catch (e: Exception) {
+            L.e("Unable to write position")
+            L.e(e.stackTraceToString())
+            false
+        }
     }
 }

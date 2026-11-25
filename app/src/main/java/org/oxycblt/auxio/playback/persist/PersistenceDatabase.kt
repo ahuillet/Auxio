@@ -91,6 +91,14 @@ interface PlaybackStateDao {
      * @param state The [PlaybackState] to insert.
      */
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertState(state: PlaybackState)
+
+    /**
+     * Update the position of the persisted [PlaybackState], if it is for the given song.
+     *
+     * @return The number of rows updated: 0 if no state is persisted for that song.
+     */
+    @Query("UPDATE PlaybackState SET positionMs = :positionMs WHERE id = 0 AND songUid = :songUid")
+    suspend fun updatePosition(songUid: Music.UID, positionMs: Long): Int
 }
 
 /**
