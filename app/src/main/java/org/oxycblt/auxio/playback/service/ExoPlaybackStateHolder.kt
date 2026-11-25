@@ -171,6 +171,11 @@ class ExoPlaybackStateHolder(
                             // Apply the saved state on the main thread to prevent code expecting
                             // state updates on the main thread from crashing.
                             playbackManager.applySavedState(state, false)
+                            Log.i(
+                                LOG_TAG,
+                                "Queue restored, saved position ${state.positionMs} ms, " +
+                                    "player at ${player.currentPosition} ms",
+                            )
                             if (action.play) {
                                 playbackManager.playing(true)
                             }
@@ -229,6 +234,12 @@ class ExoPlaybackStateHolder(
     }
 
     override fun playing(playing: Boolean) {
+        if (playing && player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
+            // Left unprepared by a read error (see onPlayerError): prepare again, from the
+            // position kept.
+            Log.i(LOG_TAG, "Preparing again at ${player.currentPosition} ms")
+            player.prepare()
+        }
         player.playWhenReady = playing
     }
 
@@ -429,6 +440,10 @@ class ExoPlaybackStateHolder(
             player.pause()
             sendNewPlaybackEvent = true
             shouldSeek = true
+        } else if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
+            // Same queue, left unprepared by a read error (USB stick not mounted yet): the
+            // library was loaded again, try again from the position kept.
+            player.prepare()
         }
 
         repeatMode(repeatMode)
@@ -578,9 +593,22 @@ class ExoPlaybackStateHolder(
 
     override fun onPlayerError(error: PlaybackException) {
         // TODO: Replace with no skipping and a notification instead
-        // If there's any issue, just go to the next song.
         L.e("Player error occurred")
         L.e(error.stackTraceToString())
+        if (error.errorCode in IO_ERROR_CODES) {
+            // The file could not be read, most likely because the USB stick is not mounted yet
+            // (the queue is restored from the cached library before the mount). Skipping would
+            // lose the restored song and position, and every next song would fail the same way.
+            // Stay on this song at this position, paused; play prepares it again.
+            Log.w(
+                LOG_TAG,
+                "Song not readable (${error.errorCodeName}), kept paused at " +
+                    "${player.currentPosition} ms",
+            )
+            player.pause()
+            return
+        }
+        // If there's any other issue, just go to the next song.
         player.prepare()
         playbackManager.next()
     }
@@ -760,5 +788,7 @@ class ExoPlaybackStateHolder(
         const val SAVE_BUFFER = 5000L
         const val POSITION_SAVE_INTERVAL = 10000L
         const val LOG_TAG = "AuxioMusic"
+        // PlaybackException.ERROR_CODE_IO_* (file not found, no permission, ...).
+        val IO_ERROR_CODES = 2000 until 3000
     }
 }
