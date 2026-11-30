@@ -47,7 +47,10 @@ import timber.log.Timber as L
  * @param listener A [EditClickListListener] to bind interactions to.
  * @author Alexander Capehart (OxygenCobalt)
  */
-class QueueAdapter(private val listener: EditClickListListener<Song>) :
+class QueueAdapter(
+    private val listener: EditClickListListener<Song>,
+    private val onOpenMenu: (Song) -> Unit,
+) :
     FlexibleListAdapter<Song, QueueSongViewHolder>(QueueSongViewHolder.DIFF_CALLBACK) {
     // Since PlayingIndicator adapter relies on an item value, we cannot use it for this
     // adapter, as one item can appear at several points in the UI. Use a similar implementation
@@ -67,7 +70,7 @@ class QueueAdapter(private val listener: EditClickListListener<Song>) :
         payload: List<Any>,
     ) {
         if (payload.isEmpty()) {
-            viewHolder.bind(getItem(position), listener)
+            viewHolder.bind(getItem(position), listener, onOpenMenu)
         }
 
         viewHolder.isFuture = position > currentIndex
@@ -167,8 +170,13 @@ class QueueSongViewHolder private constructor(private val binding: ItemEditableS
      * @param listener A [EditClickListListener] to bind interactions to.
      */
     @SuppressLint("ClickableViewAccessibility")
-    fun bind(song: Song, listener: EditClickListListener<Song>) {
+    fun bind(song: Song, listener: EditClickListListener<Song>, onOpenMenu: (Song) -> Unit) {
         listener.bind(song, this, body, binding.songDragHandle)
+        // MG4: long press opens the song menu.
+        body.setOnLongClickListener {
+            onOpenMenu(song)
+            true
+        }
         binding.songAlbumCover.bind(song)
         binding.songName.text = song.name.resolve(binding.context)
         // MG4: show the album next to the artist, as "Artist • Album".

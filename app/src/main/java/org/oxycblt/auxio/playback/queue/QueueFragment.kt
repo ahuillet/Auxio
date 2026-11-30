@@ -28,8 +28,11 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import dagger.hilt.android.AndroidEntryPoint
 import kotlin.math.min
+import org.oxycblt.auxio.R
 import org.oxycblt.auxio.databinding.FragmentQueueBinding
 import org.oxycblt.auxio.list.EditClickListListener
+import org.oxycblt.auxio.list.ListViewModel
+import org.oxycblt.auxio.playback.PlaySong
 import org.oxycblt.auxio.playback.PlaybackViewModel
 import org.oxycblt.auxio.ui.ViewBindingFragment
 import org.oxycblt.auxio.util.collectImmediately
@@ -45,7 +48,8 @@ import timber.log.Timber as L
 class QueueFragment : ViewBindingFragment<FragmentQueueBinding>(), EditClickListListener<Song> {
     private val queueModel: QueueViewModel by viewModels()
     private val playbackModel: PlaybackViewModel by activityViewModels()
-    private val queueAdapter = QueueAdapter(this)
+    private val listModel: ListViewModel by activityViewModels()
+    private val queueAdapter = QueueAdapter(this, ::onOpenMenu)
     private var touchHelper: ItemTouchHelper? = null
 
     override fun onCreateBinding(inflater: LayoutInflater) = FragmentQueueBinding.inflate(inflater)
@@ -95,6 +99,15 @@ class QueueFragment : ViewBindingFragment<FragmentQueueBinding>(), EditClickList
 
     override fun onClick(item: Song, viewHolder: RecyclerView.ViewHolder) {
         queueModel.goto(viewHolder.bindingAdapterPosition)
+    }
+
+    /**
+     * MG4: long press on a queue song opens the same menu as the playback panel's (add to
+     * playlist, details, delete file...). The fragment below the panel shows it, as for the
+     * panel's menu button.
+     */
+    private fun onOpenMenu(item: Song) {
+        listModel.openMenu(R.menu.playback_song, item, PlaySong.ByItself)
     }
 
     override fun onPickUp(viewHolder: RecyclerView.ViewHolder) {
