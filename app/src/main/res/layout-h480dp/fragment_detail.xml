@@ -42,6 +42,7 @@
 
                 <org.oxycblt.auxio.image.CoverView
                     android:id="@+id/detail_cover"
+                android:visibility="gone"
                     style="@style/Widget.Auxio.Image.Huge"
                     app:enablePlaybackIndicator="false"
                     app:enableSelectionBadge="false"
